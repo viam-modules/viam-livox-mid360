@@ -95,7 +95,7 @@ ImuDataCallback (C)
 InfoChangeCallback (C)
   → go_info_change_callback (//export Go func)
       → sdkMgr.power.Connected(handle): stores handle, sends
-        kLivoxLidarNormal (or kLivoxLidarSleep if the user asked for sleep)
+        kLivoxLidarNormal (or idle, 0x02, if the user asked for sleep)
 ```
 
 ### Double buffer for point cloud frames:
@@ -171,7 +171,8 @@ typedef struct {
 } LivoxLidarEthernetPacket;
 
 // Device type: kLivoxLidarTypeMid360 = 9
-// Work modes: kLivoxLidarNormal = 0x01, kLivoxLidarSleep = 0x03
+// Mid-360 work modes it accepts: 0x01 sampling (kLivoxLidarNormal), 0x02 idle
+// (kLivoxLidarWakeUp; used for sleep). It rejects 0x03 (kLivoxLidarSleep) with ret_code 0x03.
 ```
 
 ## Time Synchronization

@@ -219,12 +219,18 @@ func bridgeSetWorkModeAndWait(handle uint32, mode workmode.Mode) error {
 	}
 }
 
+// cWorkMode maps a mode to the Mid-360's work_tgt_mode value.
+//
+// The SDK's enum names come from other Livox models. The Mid-360 accepts
+// only 0x01 (sampling) and 0x02 (idle: motor and laser off, still on the
+// network). It rejects 0x03, the SDK's kLivoxLidarSleep, with ret_code 0x03
+// on key 0x001a (work_tgt_mode). So sleep is 0x02, kLivoxLidarWakeUp.
 func cWorkMode(mode workmode.Mode) (C.int, error) {
 	switch mode {
 	case workmode.Normal:
 		return C.kLivoxLidarNormal, nil
 	case workmode.Sleep:
-		return C.kLivoxLidarSleep, nil
+		return C.kLivoxLidarWakeUp, nil
 	default:
 		return 0, fmt.Errorf("unknown work mode %v", mode)
 	}

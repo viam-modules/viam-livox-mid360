@@ -1,3 +1,5 @@
+#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <chrono>
 #include <future>
@@ -45,8 +47,23 @@ void bridge_uninit(void) {
     LivoxLidarSdkUninit();
 }
 
+// Reports a work mode request the device rejected. Without it a rejection
+// is silent: the SDK only logs that an ack arrived.
+static void workModeResultCb(livox_status status, uint32_t handle,
+                             LivoxLidarAsyncControlResponse *response, void *client_data) {
+    int mode = (int)(intptr_t)client_data;
+    if (status != kLivoxLidarStatusSuccess) {
+        fprintf(stderr, "Livox device %u: set work mode 0x%02x failed: livox_status %d\n",
+                handle, mode, (int)status);
+    } else if (response && response->ret_code != 0) {
+        fprintf(stderr, "Livox device %u: rejected work mode 0x%02x: ret_code 0x%02x, error_key 0x%04x\n",
+                handle, mode, response->ret_code, response->error_key);
+    }
+}
+
 int bridge_set_work_mode(uint32_t handle, int mode) {
-    return SetLivoxLidarWorkMode(handle, (LivoxLidarWorkMode)mode, nullptr, nullptr);
+    return SetLivoxLidarWorkMode(handle, (LivoxLidarWorkMode)mode, workModeResultCb,
+                                 (void *)(intptr_t)mode);
 }
 
 // State shared between bridge_set_work_mode_wait and the SDK's reply. The
