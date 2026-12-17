@@ -16,6 +16,8 @@ livox-mid-360/
 ├── cbridge.h                # C shim header
 ├── camera.go                # Camera component: NextPointCloud(), Properties()
 ├── movement_sensor.go       # MovementSensor component: AngularVelocity(), LinearAcceleration()
+├── power_command.go         # DoCommand sleep/wake/status shared by both components
+├── workmode/                # cgo-free sleep/wake state + tests (sends work mode via a func)
 ├── Makefile                 # builds Livox-SDK2 + Go module
 └── mid360_config.json       # template SDK2 JSON config (generated at runtime from Viam config)
 ```
@@ -63,7 +65,7 @@ Livox-SDK2 has global init/uninit. Both components share a single SDK instance.
 
 ```
 sdkManager.Acquire(config)  // first call: init + start SDK; subsequent: ref++
-sdkManager.Release()        // ref--; if 0: uninit SDK
+sdkManager.Release(sleep)   // ref--; if 0: sleep lidar (sleep_on_close, waits for ack), uninit SDK
 ```
 
 The manager:
@@ -92,8 +94,8 @@ ImuDataCallback (C)
 
 InfoChangeCallback (C)
   → go_info_change_callback (//export Go func)
-      → stores device handle
-      → calls SetLivoxLidarWorkMode(handle, kLivoxLidarNormal)
+      → sdkMgr.power.Connected(handle): stores handle, sends
+        kLivoxLidarNormal (or kLivoxLidarSleep if the user asked for sleep)
 ```
 
 ### Double buffer for point cloud frames:

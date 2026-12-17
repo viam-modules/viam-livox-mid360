@@ -15,9 +15,11 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"github.com/viamrobotics/livox-mid-360/framegate"
+	"github.com/viamrobotics/livox-mid-360/workmode"
 )
 
 // Point data extracted from SDK callbacks.
@@ -45,6 +47,17 @@ type frameBuffer struct {
 	// tells readers when reading holds a frame they may take
 	ready       *framegate.Gate
 	initialized bool
+}
+
+// reset drops buffered points and any frame not yet read, so that points
+// from before a sleep never end up in a frame served after it.
+func (f *frameBuffer) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writing = f.writing[:0]
+	f.reading = f.reading[:0]
+	f.initialized = false
+	f.ready.Discard()
 }
 
 var (
@@ -131,10 +144,11 @@ func goInfoChangeCallback(handle C.uint32_t, info *C.LivoxLidarInfo) {
 
 	fmt.Printf("Livox device connected: handle=%d sn=%s ip=%s\n", uint32(handle), sn, ip)
 
-	sdkMgr.addHandle(uint32(handle))
-
-	// Set to normal work mode and enable IMU
-	C.bridge_set_work_mode(handle, C.int(C.kLivoxLidarNormal))
+	// Normal work mode, or sleep if the user asked for it before this device
+	// connected. A restarted module always starts awake.
+	if err := sdkMgr.power.Connected(uint32(handle)); err != nil {
+		fmt.Printf("Livox device %d: %v\n", uint32(handle), err)
+	}
 	C.bridge_enable_imu(handle)
 }
 
@@ -165,4 +179,53 @@ func bridgeRegisterCallbacks() {
 
 func bridgeUninit() {
 	C.bridge_uninit()
+}
+
+// bridgeSetWorkMode asks one device to change work mode. A nil error means
+// the SDK queued the request; the device applies it a moment later.
+func bridgeSetWorkMode(handle uint32, mode workmode.Mode) error {
+	cMode, err := cWorkMode(mode)
+	if err != nil {
+		return err
+	}
+	if status := C.bridge_set_work_mode(C.uint32_t(handle), cMode); status != 0 {
+		return fmt.Errorf("SetLivoxLidarWorkMode failed: livox_status %d", int(status))
+	}
+	return nil
+}
+
+// workModeConfirmTimeout bounds how long closing a component waits for the
+// lidar to confirm it is going to sleep.
+const workModeConfirmTimeout = time.Second
+
+// bridgeSetWorkModeAndWait is bridgeSetWorkMode, but it returns only once the
+// device has confirmed the change, or after workModeConfirmTimeout. Use it
+// right before shutting the SDK down, which drops requests still queued.
+func bridgeSetWorkModeAndWait(handle uint32, mode workmode.Mode) error {
+	cMode, err := cWorkMode(mode)
+	if err != nil {
+		return err
+	}
+	rc := int(C.bridge_set_work_mode_wait(C.uint32_t(handle), cMode, C.int(workModeConfirmTimeout.Milliseconds())))
+	switch {
+	case rc == 0:
+		return nil
+	case rc == C.BRIDGE_ERR_TIMEOUT:
+		return fmt.Errorf("lidar did not confirm %s mode within %v", mode, workModeConfirmTimeout)
+	case rc >= C.BRIDGE_ERR_DEVICE_BASE:
+		return fmt.Errorf("lidar rejected %s mode: ret_code %d", mode, rc-C.BRIDGE_ERR_DEVICE_BASE)
+	default:
+		return fmt.Errorf("SetLivoxLidarWorkMode failed: livox_status %d", rc)
+	}
+}
+
+func cWorkMode(mode workmode.Mode) (C.int, error) {
+	switch mode {
+	case workmode.Normal:
+		return C.kLivoxLidarNormal, nil
+	case workmode.Sleep:
+		return C.kLivoxLidarSleep, nil
+	default:
+		return 0, fmt.Errorf("unknown work mode %v", mode)
+	}
 }

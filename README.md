@@ -45,6 +45,7 @@ The following attributes are available for both `viam:livox:mid360` and `viam:li
 | `sensor_ip` | string | **Required** | -       | The IP address of the Mid-360 LiDAR on your network.                                                     |
 | `host_ip`   | string | Optional     | ""      | The IP address of the host interface that receives sensor data. Leave empty to auto-select.              |
 | `time_sync` | string | Optional     | `none`  | Time synchronization source: `none` (device clock, relative), `ptp` (PTP master on network), or `gps`.   |
+| `sleep_on_close` | bool | Optional | `true` | Put the lidar to sleep when the last Mid-360 component closes, for example when it is disabled or removed, so it stops spinning and streaming. Set the same value on both components; if they differ, the one that closes last decides. |
 
 ## Components
 
@@ -59,6 +60,40 @@ reflectivity carried as the point value. `Images()` is not implemented.
 Serves the built-in IMU. `AngularVelocity()` returns gyro readings (rad/s) and `LinearAcceleration()`
 returns accelerometer readings. `Position`, `LinearVelocity`, `CompassHeading`, and `Orientation` are
 not supported and return the appropriate unimplemented errors.
+
+## DoCommand: sleep and wake
+
+Both components accept the same commands. They share one lidar, so a command sent to either one
+affects both.
+
+| Command                   | Effect                                                                 |
+|---------------------------|------------------------------------------------------------------------|
+| `{"command": "sleep"}`    | Puts the Mid-360 in sleep mode: the motor and laser stop. The lidar stays on the network. |
+| `{"command": "wake"}`     | Returns the Mid-360 to normal mode. The motor needs a few seconds to spin up before frames arrive. |
+| `{"command": "status"}`   | Reports the current state without changing it.                         |
+
+Each command returns `{"asleep": <bool>, "devices": <number of connected lidars>}`. If no lidar has
+connected yet, a `sleep` is applied as soon as one does.
+
+While the lidar is asleep, point cloud and IMU reads return an error saying so, rather than timing out
+or returning stale data.
+
+The lidar wakes again whenever the module restarts, or when every Mid-360 component is closed and
+recreated (for example on a config change), because the module sets normal mode each time it finds the
+lidar.
+
+### Sleep on close
+
+With `sleep_on_close` on (the default), the module also puts the lidar to sleep when the last Mid-360
+component closes: when you disable or remove the components or the module, or when viam-server stops.
+Closing waits up to a second for the lidar to confirm. If it doesn't, the error is logged and the module
+shuts down anyway.
+
+Both components are rebuilt on any config change. If only one Mid-360 component is configured, a config
+change therefore sleeps the lidar and wakes it again, and point clouds pause for a few seconds while the
+motor spins back up. Set `"sleep_on_close": false` to leave the lidar running when its components close.
+
+If the module or computer crashes, the components never close and the lidar keeps running.
 
 ## Next Steps
 
