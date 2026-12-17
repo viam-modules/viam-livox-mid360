@@ -15,14 +15,14 @@ sdk: $(SDK_STATIC_LIB)
 $(SDK_STATIC_LIB):
 	# A plain clone leaves the submodule empty; cloud builds clone that way.
 	test -f $(SDK_DIR)/CMakeLists.txt || git submodule update --init --recursive $(SDK_DIR)
-	# Apply macOS compatibility patches (build-time only, not committed)
-	./patches/apply_macos.sh $(SDK_DIR)
+	# Apply compatibility patches (build-time only, not committed); discovery patches are macOS-only
+	./patches/apply_patches.sh $(SDK_DIR)
 	mkdir -p $(SDK_BUILD_DIR)
 	cd $(SDK_BUILD_DIR) && cmake .. -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 	cd $(SDK_BUILD_DIR) && make -j$(JOBS)
 	# Restore patched files
 	cd $(SDK_DIR) && mv sdk_core/CMakeLists.txt.bak sdk_core/CMakeLists.txt
-	cd $(SDK_DIR) && mv sdk_core/device_manager.cpp.bak2 sdk_core/device_manager.cpp
+	cd $(SDK_DIR) && if [ -f sdk_core/device_manager.cpp.bak2 ]; then mv sdk_core/device_manager.cpp.bak2 sdk_core/device_manager.cpp; fi
 
 build: sdk
 	go build -o $(MODULE_BIN) .

@@ -1,5 +1,9 @@
 #!/bin/bash
-# Apply compatibility patches to Livox-SDK2 source (build-time only, not committed)
+# Apply compatibility patches to Livox-SDK2 source (build-time only, not committed).
+#
+# The GCC fix applies everywhere. The device_manager.cpp discovery changes are
+# for macOS only: on Linux the SDK's stock broadcast discovery works, and the
+# patched discovery used to send nothing at all there (see Fix 3).
 set -e
 
 SDK_DIR="$1"
@@ -17,7 +21,12 @@ sed -i.bak \
     -e 's/-Wall/-Wall -include cstdint/g' \
     "$CM"
 
-# 3. Patch device_manager.cpp for macOS broadcast issues
+# 2. Patch device_manager.cpp for macOS broadcast issues (macOS only)
+if [ "$(uname -s)" != "Darwin" ]; then
+    echo "Patches applied (GCC compat only; stock discovery on $(uname -s))."
+    exit 0
+fi
+
 cp "$DM" "$DM.bak2"
 
 python3 - "$DM" << 'PYEOF'
@@ -91,9 +100,12 @@ new_detection = '''void DeviceManager::Detection() {
   int size = 0;
   comm_port_->Pack(buf.data(), kMaxCommandBufferSize, (uint32_t *)&size, packet);
 
-  // Send discovery directly to each configured lidar IP (broadcast to 255.255.255.255 fails on macOS)
-  if (lidars_cfg_ptr_) {
-    for (const auto& cfg : *lidars_cfg_ptr_) {
+  // Send discovery directly to each configured lidar IP (broadcast to 255.255.255.255 fails on macOS).
+  // A lidar listed under host_net_info.lidar_ip, as this module configures it, is parsed into
+  // custom_lidars_cfg_ptr_, not lidars_cfg_ptr_, so both lists are searched.
+  for (const auto& cfgs : {lidars_cfg_ptr_, custom_lidars_cfg_ptr_}) {
+    if (!cfgs) continue;
+    for (const auto& cfg : *cfgs) {
       if (cfg.lidar_net_info.lidar_ipaddr.empty()) continue;
       struct sockaddr_in servaddr;
       servaddr.sin_family = AF_INET;
