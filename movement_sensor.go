@@ -26,7 +26,8 @@ func init() {
 type mid360IMU struct {
 	resource.Named
 	resource.AlwaysRebuild
-	logger logging.Logger
+	logger       logging.Logger
+	sleepOnClose bool
 }
 
 func newMid360IMU(
@@ -45,17 +46,30 @@ func newMid360IMU(
 	}
 
 	return &mid360IMU{
-		Named:  conf.ResourceName().AsNamed(),
-		logger: logger,
+		Named:        conf.ResourceName().AsNamed(),
+		logger:       logger,
+		sleepOnClose: cfg.sleepOnClose(),
 	}, nil
 }
 
-func (m *mid360IMU) AngularVelocity(ctx context.Context, extra map[string]interface{}) (spatialmath.AngularVelocity, error) {
+// latestReading returns the newest IMU reading, or an error if there is none
+// or the lidar is asleep and the reading would be stale.
+func latestReading() (*imuReading, error) {
+	if sdkMgr.power.Asleep() {
+		return nil, errAsleep
+	}
 	v := latestIMU.Load()
 	if v == nil {
-		return spatialmath.AngularVelocity{}, fmt.Errorf("no IMU data yet")
+		return nil, fmt.Errorf("no IMU data yet")
 	}
-	imu := v.(*imuReading)
+	return v.(*imuReading), nil
+}
+
+func (m *mid360IMU) AngularVelocity(ctx context.Context, extra map[string]interface{}) (spatialmath.AngularVelocity, error) {
+	imu, err := latestReading()
+	if err != nil {
+		return spatialmath.AngularVelocity{}, err
+	}
 	return spatialmath.AngularVelocity{
 		X: float64(imu.GyroX) * (180.0 / math.Pi),
 		Y: float64(imu.GyroY) * (180.0 / math.Pi),
@@ -64,11 +78,10 @@ func (m *mid360IMU) AngularVelocity(ctx context.Context, extra map[string]interf
 }
 
 func (m *mid360IMU) LinearAcceleration(ctx context.Context, extra map[string]interface{}) (r3.Vector, error) {
-	v := latestIMU.Load()
-	if v == nil {
-		return r3.Vector{}, fmt.Errorf("no IMU data yet")
+	imu, err := latestReading()
+	if err != nil {
+		return r3.Vector{}, err
 	}
-	imu := v.(*imuReading)
 	const g = 9.80665
 	return r3.Vector{
 		X: float64(imu.AccX) * g,
@@ -113,6 +126,9 @@ func (m *mid360IMU) Accuracy(ctx context.Context, extra map[string]interface{}) 
 }
 
 func (m *mid360IMU) Readings(ctx context.Context, extra map[string]interface{}) (map[string]interface{}, error) {
+	if sdkMgr.power.Asleep() {
+		return nil, errAsleep
+	}
 	readings := make(map[string]interface{})
 
 	av, err := m.AngularVelocity(ctx, extra)
@@ -134,7 +150,12 @@ func (m *mid360IMU) Readings(ctx context.Context, extra map[string]interface{}) 
 	return readings, nil
 }
 
+// DoCommand accepts {"command": "sleep"}, {"command": "wake"} and
+// {"command": "status"}. Sleep stops the lidar's motor and laser.
+func (m *mid360IMU) DoCommand(ctx context.Context, cmd map[string]interface{}) (map[string]interface{}, error) {
+	return doPowerCommand(cmd)
+}
+
 func (m *mid360IMU) Close(ctx context.Context) error {
-	sdkMgr.Release()
-	return nil
+	return sdkMgr.Release(m.sleepOnClose)
 }

@@ -90,3 +90,19 @@ func TestWaitEndsWithContext(t *testing.T) {
 		t.Errorf("Wait returned %v, want context.Canceled", err)
 	}
 }
+
+func TestDiscardDropsUnreadFrame(t *testing.T) {
+	g := New()
+	g.Publish()
+	g.Discard()
+
+	if err := g.Wait(context.Background(), 10*time.Millisecond); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("Wait after Discard = %v, want ErrTimeout", err)
+	}
+
+	// the next frame is still delivered
+	g.Publish()
+	if err := g.Wait(context.Background(), 10*time.Millisecond); err != nil {
+		t.Fatalf("Wait after new Publish = %v, want nil", err)
+	}
+}
