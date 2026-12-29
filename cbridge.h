@@ -28,6 +28,7 @@ int bridge_enable_imu(uint32_t handle);
 // Packet field accessors (packed struct fields aren't accessible via cgo)
 uint8_t  pkt_frame_cnt(void* pkt);
 uint16_t pkt_dot_num(void* pkt);
+uint16_t pkt_time_interval(void* pkt);
 uint8_t  pkt_data_type(void* pkt);
 uint8_t  pkt_time_type(void* pkt);
 void     pkt_timestamp(void* pkt, uint8_t* out);

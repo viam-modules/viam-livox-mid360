@@ -5,6 +5,7 @@ import "go.viam.com/rdk/resource"
 var (
 	cameraModel = resource.NewModel("viam", "livox", "mid360")
 	imuModel    = resource.NewModel("viam", "livox", "mid360-imu")
+	lioModel    = resource.NewModel("viam", "livox", "mid360-lio")
 )
 
 // Config is shared by both the camera and movement sensor components.

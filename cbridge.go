@@ -13,6 +13,7 @@ import "C"
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,13 +28,15 @@ type pointData struct {
 	X, Y, Z      int32
 	Reflectivity uint8
 	Tag          uint8
+	// nanoseconds after the first point of the frame this point is in
+	OffsetNs uint32
 }
 
 // IMU reading extracted from SDK callbacks.
 type imuReading struct {
 	GyroX, GyroY, GyroZ float32
-	AccX, AccY, AccZ     float32
-	Timestamp            uint64
+	AccX, AccY, AccZ    float32
+	Timestamp           uint64
 }
 
 // frameBuffer double-buffers point cloud frames.
@@ -70,6 +73,7 @@ func goPointCloudCallback(handle C.uint32_t, devType C.uint8_t, data *C.LivoxLid
 	pkt := unsafe.Pointer(data)
 	dotNum := uint16(C.pkt_dot_num(pkt))
 	dataType := uint8(C.pkt_data_type(pkt))
+	timeInterval := uint64(C.pkt_time_interval(pkt))
 
 	var tsBuf [8]byte
 	C.pkt_timestamp(pkt, (*C.uint8_t)(unsafe.Pointer(&tsBuf[0])))
@@ -89,12 +93,24 @@ func goPointCloudCallback(handle C.uint32_t, devType C.uint8_t, data *C.LivoxLid
 		frames.reading, frames.writing = frames.writing, frames.reading[:0]
 		frames.readTimestamp = frames.writeTimestamp
 		frames.ready.Publish()
+		if feed := lioFeed.Load(); feed != nil {
+			feed.pushSweep(frames.readTimestamp, frames.reading)
+		}
 	}
 
 	frames.initialized = true
 	if len(frames.writing) == 0 {
 		frames.writeTimestamp = ts
 	}
+
+	// The header's timestamp is the time of the packet's first point, and its
+	// time interval is how long the whole packet took in units of 0.1 us, with
+	// the points evenly spaced over it.
+	var pointIntervalNs uint64
+	if dotNum > 0 {
+		pointIntervalNs = timeInterval * 100 / uint64(dotNum)
+	}
+	packetOffsetNs := ts - frames.writeTimestamp
 
 	// Copy points from packet
 	base := C.pkt_data(pkt)
@@ -107,6 +123,7 @@ func goPointCloudCallback(handle C.uint32_t, devType C.uint8_t, data *C.LivoxLid
 			Z:            int32(p.z),
 			Reflectivity: uint8(p.reflectivity),
 			Tag:          uint8(p.tag),
+			OffsetNs:     uint32(min(packetOffsetNs+uint64(i)*pointIntervalNs, math.MaxUint32)),
 		})
 	}
 }
@@ -135,6 +152,14 @@ func goImuCallback(handle C.uint32_t, devType C.uint8_t, data *C.LivoxLidarEther
 
 	// Feed dead reckoner at 200Hz
 	dr.update(gx, gy, gz, ax, ay, az, ts)
+
+	if feed := lioFeed.Load(); feed != nil {
+		feed.pushIMU(imuReading{
+			GyroX: gx, GyroY: gy, GyroZ: gz,
+			AccX: ax, AccY: ay, AccZ: az,
+			Timestamp: ts,
+		})
+	}
 }
 
 //export goInfoChangeCallback

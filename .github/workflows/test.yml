@@ -39,7 +39,7 @@ jobs:
     - name: Install build deps
       run: |
         apt-get update
-        apt-get install -y cmake build-essential
+        apt-get install -y cmake build-essential libeigen3-dev
 
     - name: Build SDK + module
       run: |
