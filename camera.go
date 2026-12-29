@@ -34,7 +34,8 @@ func init() {
 type mid360Camera struct {
 	resource.Named
 	resource.AlwaysRebuild
-	logger logging.Logger
+	logger       logging.Logger
+	sleepOnClose bool
 }
 
 func newMid360Camera(
@@ -53,8 +54,9 @@ func newMid360Camera(
 	}
 
 	return &mid360Camera{
-		Named:  conf.ResourceName().AsNamed(),
-		logger: logger,
+		Named:        conf.ResourceName().AsNamed(),
+		logger:       logger,
+		sleepOnClose: cfg.sleepOnClose(),
 	}, nil
 }
 
@@ -62,6 +64,9 @@ func newMid360Camera(
 // caller gets each frame. They used to take turns, so with a SLAM service and
 // a navigation service both reading the lidar each one saw every other frame.
 func (c *mid360Camera) getLatestFrame(ctx context.Context) ([]pointData, error) {
+	if sdkMgr.power.Asleep() {
+		return nil, errAsleep
+	}
 	if err := frames.ready.Wait(ctx, 2*time.Second); err != nil {
 		if errors.Is(err, framegate.ErrTimeout) {
 			return nil, fmt.Errorf("timeout waiting for point cloud frame")
@@ -168,7 +173,12 @@ func (c *mid360Camera) Geometries(ctx context.Context, extra map[string]interfac
 	return nil, nil
 }
 
+// DoCommand accepts {"command": "sleep"}, {"command": "wake"} and
+// {"command": "status"}. Sleep stops the lidar's motor and laser.
+func (c *mid360Camera) DoCommand(ctx context.Context, cmd map[string]interface{}) (map[string]interface{}, error) {
+	return doPowerCommand(cmd)
+}
+
 func (c *mid360Camera) Close(ctx context.Context) error {
-	sdkMgr.Release()
-	return nil
+	return sdkMgr.Release(c.sleepOnClose)
 }

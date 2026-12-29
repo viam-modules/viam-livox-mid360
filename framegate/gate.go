@@ -42,6 +42,15 @@ func (g *Gate) Publish() {
 	g.next = make(chan struct{})
 }
 
+// Discard drops a published frame that nobody has read yet, so the next
+// reader waits for a new one. Use it when the newest frame is out of date,
+// such as after the lidar sleeps.
+func (g *Gate) Discard() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.taken = true
+}
+
 // Wait returns nil when the caller may read the newest frame. It returns the
 // context's error if the context ends first, and ErrTimeout if no frame was
 // published within the timeout.
