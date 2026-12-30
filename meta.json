@@ -3,7 +3,7 @@
   "module_id": "viam:livox-mid360",
   "visibility": "public",
   "url": "https://github.com/viam-modules/viam-livox-mid360",
-  "description": "Livox Mid-360 LiDAR driver providing point cloud (Camera) and IMU (MovementSensor) data via Livox-SDK2.",
+  "description": "Livox Mid-360 LiDAR driver providing point cloud (Camera), IMU (MovementSensor) and lidar-inertial odometry (MovementSensor) via Livox-SDK2.",
   "models": [
     {
       "api": "rdk:component:camera",
@@ -16,11 +16,17 @@
       "model": "viam:livox:mid360-imu",
       "markdown_link": "README.md#configure-your-mid-360-imu",
       "short_description": "IMU (MovementSensor) for the Livox Mid-360 LiDAR"
+    },
+    {
+      "api": "rdk:component:movement_sensor",
+      "model": "viam:livox:mid360-lio",
+      "markdown_link": "README.md#configure-your-mid-360-lidar-inertial-odometry",
+      "short_description": "lidar-inertial odometry (MovementSensor) from the Livox Mid-360 and its IMU"
     }
   ],
   "entrypoint": "livox-mid-360",
   "build": {
-    "setup": "make sdk",
+    "setup": "./build_setup.sh",
     "build": "make build && tar -czf module.tar.gz livox-mid-360 meta.json",
     "path": "module.tar.gz",
     "arch": ["linux/amd64", "linux/arm64"]

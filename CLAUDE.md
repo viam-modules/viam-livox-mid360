@@ -18,6 +18,12 @@ livox-mid-360/
 ├── movement_sensor.go       # MovementSensor component: AngularVelocity(), LinearAcceleration()
 ├── power_command.go         # DoCommand sleep/wake/status shared by both components
 ├── workmode/                # cgo-free sleep/wake state + tests (sends work mode via a func)
+├── lio_sensor.go            # MovementSensor component: lidar-inertial odometry (mid360-lio)
+├── lio_worker.go            # goroutine that feeds the estimator and restarts it when lost
+├── lio_feed.go              # queue of IMU samples and finished frames from the callbacks
+├── lio/                     # cgo wrapper around the estimator, plus the clock timeline
+│   └── native/              # DLIO port in C++ and Eigen, copied unchanged from the AgiBot module
+├── build_setup.sh           # cloud build setup: installs Eigen, then make sdk
 ├── Makefile                 # builds Livox-SDK2 + Go module
 └── mid360_config.json       # template SDK2 JSON config (generated at runtime from Viam config)
 ```
@@ -58,6 +64,25 @@ type MovementSensor interface {
     Accuracy(ctx, extra) (*Accuracy, error)                            // unimplemented
 }
 ```
+
+### 3. MovementSensor — `viam:livox:mid360-lio`
+
+Lidar-inertial odometry from the lidar and its own IMU. It serves Position (latitude is y and
+longitude is x, in meters, the way nav-stack reads a pose that is not georeferenced), Orientation,
+LinearVelocity in the body's axes and AngularVelocity. A reading fails when the pose would be stale.
+
+The estimator in `lio/native` is a copy of the AgiBot module's port of DLIO
+(`src/agibot_x2/lio/native`, commit `ec7890f`). Keep those files unchanged so a newer copy can be
+dropped in. If a third driver wants it, move it to a shared repo instead of copying again.
+
+The callbacks push every IMU sample and every finished frame into `lioFeed`. Each point carries
+`OffsetNs`, its time after the frame's first point, which comes from the packet timestamp plus the
+point's index times `time_interval * 100 / dot_num` ns. `lioWorker` takes the queue every 5 ms, puts
+the stamps through `lio.Timeline` (the Mid-360's clock steps when it locks to PTP or GPS), feeds the
+estimator, and starts it again when it has lost track and the gyro is quiet.
+
+Building needs the Eigen 3 headers (`libeigen3-dev`). cgo compiles `lio/native_*.cpp`, which include
+the sources under `lio/native/src`.
 
 ## SDK Manager (Singleton)
 
@@ -213,7 +238,7 @@ uint8_t  time_sync_type;   // active sync method
 
 ### Frame-IMU correlation
 
-Both point cloud and IMU callbacks store timestamps from the same clock source. Downstream consumers can correlate them by comparing timestamps. We don't do interpolation or fusion in the module — that's the job of higher-level Viam services.
+Both point cloud and IMU callbacks store timestamps from the same clock source. Downstream consumers can correlate them by comparing timestamps. The camera and the IMU component serve the data as it is. The one place the module fuses them is `mid360-lio`, because it needs every IMU sample and every point's time, and a consumer polling through Viam gets neither.
 
 ## Viam Module Config
 

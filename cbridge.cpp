@@ -115,6 +115,10 @@ uint16_t pkt_dot_num(void *pkt) {
     return ((LivoxLidarEthernetPacket *)pkt)->dot_num;
 }
 
+uint16_t pkt_time_interval(void *pkt) {
+    return ((LivoxLidarEthernetPacket *)pkt)->time_interval;
+}
+
 uint8_t pkt_data_type(void *pkt) {
     return ((LivoxLidarEthernetPacket *)pkt)->data_type;
 }
